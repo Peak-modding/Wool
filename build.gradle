@@ -1,0 +1,126 @@
+import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+
+plugins {
+    id 'java-gradle-plugin'
+    id 'maven-publish'
+    id 'com.github.johnrengelman.shadow' version '8.1.1'
+}
+
+group = 'dev.peak885.gradle.wool'
+version = '0.1.0-dev'
+
+base {
+    archivesName = 'Wool'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_1_8
+    targetCompatibility = JavaVersion.VERSION_1_8
+}
+
+repositories {
+    mavenCentral()
+    maven { url "https://maven.minecraftforge.net/" }
+}
+
+configurations {
+    bundle
+    implementation.extendsFrom(bundle)
+    apiElements {
+        outgoing {
+            artifacts.clear()
+            artifact(tasks.named('shadowJar'))
+        }
+    }
+    runtimeElements {
+        outgoing {
+            artifacts.clear()
+            artifact(tasks.named('shadowJar'))
+        }
+    }
+}
+
+dependencies {
+    bundle "com.squareup.okhttp3:okhttp:4.12.0"
+
+    bundle "org.tinylog:tinylog-impl:2.8.1"
+    bundle "org.tinylog:tinylog-api:2.8.1"
+
+    bundle "net.minecraftforge:srgutils:0.5.16"
+
+    bundle "blue.endless:jankson:1.2.3"
+
+    bundle "org.ow2.asm:asm:9.2"
+    bundle "org.ow2.asm:asm-commons:9.2"
+    bundle "org.ow2.asm:asm-tree:9.2"
+
+    bundle 'net.fabricmc:access-widener:2.1.0'
+
+    compileOnly "org.jetbrains:annotations:26.1.0"
+    compileOnly "org.spongepowered:mixin:0.8.5"
+}
+
+tasks.named('shadowJar', ShadowJar) {
+    configurations = [project.configurations.bundle]
+    archiveClassifier.set('') // Keeps the main jar filename without a '-all' suffix
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    exclude 'META-INF/*.SF'
+    exclude 'META-INF/*.DSA'
+    exclude 'META-INF/*.RSA'
+    exclude 'META-INF/SIG-*'
+
+    manifest {
+        attributes(
+                'version': project.version,
+                'javaCompliance': project.targetCompatibility,
+                'group': project.group,
+                'Implementation-Version': project.version
+        )
+    }
+}
+
+tasks.named('jar', Jar) {
+    archiveClassifier.set('plain')
+}
+
+tasks.named('assemble') {
+    dependsOn tasks.named('shadowJar')
+}
+
+gradlePlugin {
+    plugins {
+        wool {
+            id = 'dev.peak885.gradle.wool'
+            implementationClass = 'dev.peak885.gradle.wool.WoolPlugin'
+            displayName = 'Wool'
+            description = 'Legacy Fabric Minecraft development plugin'
+        }
+    }
+}
+
+publishing {
+    publications {
+        withType(MavenPublication).configureEach {
+            groupId = project.group
+            version = project.version
+            if (name == 'pluginMaven') {
+                artifactId = 'wool'
+            }
+        }
+    }
+
+    repositories {
+        maven {
+            name = 'buildMavenRepo'
+            url = uri(
+                    providers.gradleProperty('mavenOutputDir')
+                            .orElse(layout.buildDirectory.dir('maven-repo').map { it.asFile.absolutePath })
+                            .get()
+            )
+        }
+    }
+}
+
+test {
+    useJUnitPlatform()
+}
