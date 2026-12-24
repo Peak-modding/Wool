@@ -7,7 +7,7 @@ plugins {
 }
 
 group = 'dev.peak885.gradle.wool'
-version = '0.1.0-dev'
+version = '0.1.1-dev'
 
 base {
     archivesName = 'Wool'
@@ -46,6 +46,7 @@ dependencies {
     bundle "org.tinylog:tinylog-impl:2.8.1"
     bundle "org.tinylog:tinylog-api:2.8.1"
 
+    bundle "org.apache.commons:commons-csv:1.10.0"
     bundle "net.minecraftforge:srgutils:0.5.16"
 
     bundle "blue.endless:jankson:1.2.3"

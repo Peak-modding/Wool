@@ -77,17 +77,32 @@ public class WoolPlugin implements Plugin<Project> {
         Provider<Path> librariesDirProvider = extension.getMinecraftVersion()
                 .map(mcVer -> woolCache.resolve("libraries-" + mcVer));
 
+        // MCP channels still need the Yarn jar (for intermediary names), so Yarn is always fetched.
+        Provider<String> yarnChannel = extension.getMappings().getChannel()
+                .map(c -> "mcp".equalsIgnoreCase(c) ? "yarn" : c);
+        Provider<Boolean> usesMcp = extension.getMappings().getChannel()
+                .map(c -> "mcp".equalsIgnoreCase(c));
+        // Cache-name tag: Yarn keeps its plain version, so existing caches stay valid.
+        Provider<String> mappingsTag = extension.getMappings().getChannel()
+                .zip(extension.getMappings().getVersion(),
+                        (c, v) -> "mcp".equalsIgnoreCase(c) ? "mcp-" + v : v);
+        Provider<Path> yarnJarProvider = yarnChannel
+                .zip(extension.getMappings().getVersion(),
+                        (c, v) -> woolCache.resolve(c + "-" + v + ".jar"));
+
         Provider<Path> mappingsJarProvider = extension.getMappings()
                 .getChannel()
                 .zip(
                         extension.getMappings().getVersion(),
                         (channel, version) ->
-                                woolCache.resolve(channel + "-" + version + ".jar")
+                                "mcp".equalsIgnoreCase(channel)
+                                        ? woolCache.resolve("mcp-" + extension.getMinecraftVersion().get() + "-mappings.jar")
+                                        : woolCache.resolve(channel + "-" + version + ".jar")
                 );
 
         Provider<Path> remappedMinecraftJarProvider = extension.getMinecraftVersion()
                 .zip(
-                        extension.getMappings().getVersion(),
+                        mappingsTag,
                         (mcVer, mapVer) ->
                                 woolCache.resolve(
                                         "minecraft-" + mcVer +
@@ -95,8 +110,7 @@ public class WoolPlugin implements Plugin<Project> {
                                 )
                 );
 
-        Provider<Path> flatMinecraftJarProvider = extension.getMappings()
-                .getVersion()
+        Provider<Path> flatMinecraftJarProvider = mappingsTag
                 .map(mapVer ->
                         flatLibsDir.resolve("minecraft-" + mapVer + ".jar")
                 );
@@ -112,7 +126,7 @@ public class WoolPlugin implements Plugin<Project> {
 
         Provider<Path> remappedModsDirProvider = extension.getMinecraftVersion()
                 .zip(
-                        extension.getMappings().getVersion(),
+                        mappingsTag,
                         (mcVer, mapVer) ->
                                 woolCache.resolve(
                                         "remapped-mods-" + mcVer + "-" + mapVer
@@ -123,7 +137,7 @@ public class WoolPlugin implements Plugin<Project> {
         // otherwise they use the plain remapped jar.
         Provider<Path> widenedMinecraftJarProvider = extension.getMinecraftVersion()
                 .zip(
-                        extension.getMappings().getVersion(),
+                        mappingsTag,
                         (mcVer, mapVer) -> woolCache.resolve(
                                 "minecraft-" + mcVer + "-remapped-" + mapVer + "-widened.jar"
                         )
@@ -213,7 +227,7 @@ public class WoolPlugin implements Plugin<Project> {
                     );
 
                     task.getGroupId().set(
-                            extension.getMappings().getChannel()
+                            yarnChannel
                                     .map(channel ->
                                             "yarn".equalsIgnoreCase(channel)
                                                     ? "net.legacyfabric"
@@ -222,7 +236,7 @@ public class WoolPlugin implements Plugin<Project> {
                     );
 
                     task.getArtifactId().set(
-                            extension.getMappings().getChannel()
+                            yarnChannel
                     );
 
                     task.getMappingsVersion().set(
@@ -230,7 +244,7 @@ public class WoolPlugin implements Plugin<Project> {
                     );
 
                     task.getClassifier().set(
-                            extension.getMappings().getChannel()
+                            yarnChannel
                                     .map(channel ->
                                             "yarn".equalsIgnoreCase(channel)
                                                     ? "mergedv2"
@@ -239,9 +253,16 @@ public class WoolPlugin implements Plugin<Project> {
                     );
 
                     task.getMappingsJar().fileProvider(
-                            mappingsJarProvider.map(Path::toFile)
+                            yarnJarProvider.map(Path::toFile)
                     );
                 }
+        );
+
+        dev.peak885.gradle.wool.tasks.mcp.McpTasks.register(
+                project,
+                extension.getMinecraftVersion(),
+                yarnJarProvider.map(Path::toFile),
+                woolCache
         );
 
         project.getTasks().register(
@@ -316,6 +337,7 @@ public class WoolPlugin implements Plugin<Project> {
                             "downloadMinecraft",
                             "downloadMappings"
                     );
+                    task.dependsOn(mcpDependency(usesMcp));
 
                     task.getInputJar().fileProvider(
                             extension.getMinecraftVersion()
@@ -638,6 +660,7 @@ public class WoolPlugin implements Plugin<Project> {
                                 refTask.getOutputs().upToDateWhen(task -> false);
 
                                 refTask.dependsOn(ss.getClassesTaskName());
+            refTask.dependsOn(mcpDependency(usesMcp));
 
                                 refTask.getCompiledClassesDirs().from(ss.getOutput().getClassesDirs());
                                 refTask.getMappingsJar().fileProvider(mappingsJarProvider.map(Path::toFile));
@@ -666,6 +689,7 @@ public class WoolPlugin implements Plugin<Project> {
 
         TaskProvider<RemapJarTask> remapJarProvider = project.getTasks()
                 .register("remapJar", RemapJarTask.class, task -> {
+                    task.dependsOn(mcpDependency(usesMcp));
                     task.setGroup("wool");
                     task.setDescription("Remaps the compiled mod JAR to target mappings (named -> intermediary).");
 
@@ -748,6 +772,13 @@ public class WoolPlugin implements Plugin<Project> {
                     hasFabricModJson
             );
         }
+    }
+
+    /** Depends on the MCP conversion only when the mappings channel is mcp. */
+    private static java.util.concurrent.Callable<java.util.List<String>> mcpDependency(Provider<Boolean> usesMcp) {
+        return () -> usesMcp.get()
+                ? java.util.Collections.singletonList(dev.peak885.gradle.wool.tasks.mcp.McpTasks.CONVERT_TASK)
+                : java.util.Collections.<String>emptyList();
     }
 
     private static String findAssetIndexId(
